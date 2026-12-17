@@ -1,0 +1,43 @@
+#!/bin/bash
+export DEBIAN_FRONTEND=noninteractive
+
+############################################
+# Uninstall Gitea
+############################################
+# Pluginable runs this after the plugin folder was removed, so it cannot use
+# v-invoke-plugin. Stop and remove every "gitea | <domain>" PM2 app; instance
+# data (~/web/<domain>/nodeapp) is left untouched.
+for home in /home/*; do
+    user=$(basename "$home")
+    [ -d "$home/.pm2" ] || continue
+    [[ "$(getent passwd "$user" | cut -d: -f7)" == */bash ]] || continue
+
+    # Only talk to PM2 daemons that are running; never spawn new ones
+    pid=$(cat "$home/.pm2/pm2.pid" 2>/dev/null)
+    [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null || continue
+
+    names=$(runuser -s /bin/bash -l "$user" -c 'export NVM_DIR=/opt/nvm && source /opt/nvm/nvm.sh > /dev/null 2>&1 && pm2 jlist 2>/dev/null' \
+        | python3 -c '
+import json, sys
+raw = sys.stdin.read()
+try:
+    apps = json.loads(raw[raw.index("["):])
+except Exception:
+    apps = []
+for app in apps:
+    name = str(app.get("name", ""))
+    if name.startswith("gitea | "):
+        print(name)
+' 2>/dev/null)
+    [ -n "$names" ] || continue
+    cmd='export NVM_DIR=/opt/nvm && source /opt/nvm/nvm.sh > /dev/null 2>&1'
+    while IFS= read -r name; do
+        [ -n "$name" ] && cmd+="; pm2 delete $(printf '%q' "$name") > /dev/null 2>&1"
+    done <<< "$names"
+    cmd+='; pm2 save --force > /dev/null 2>&1'
+    runuser -s /bin/bash -l "$user" -c "$cmd"
+done
+
+# Remove the shared binary and the Quick Install App
+rm -rf /opt/hcpp-gitea
+rm -rf /usr/local/hestia/web/src/app/WebApp/Installers/Gitea

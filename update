@@ -1,0 +1,20 @@
+#!/bin/bash
+# Pluginable runs this script after a tag upgrade: ./update <old> <new>
+# The Quick Install App is copied into Hestia's web tree (not tracked by git) and
+# the install script does not re-run on upgrades, so refresh it and the binary here.
+export DEBIAN_FRONTEND=noninteractive
+dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+
+rsync -r --delete --chmod=Du=rwx,Dg=rx,Do=rx,Fu=rw,Fg=r,Fo=r \
+    "$dir/Installers/Gitea/" \
+    /usr/local/hestia/web/src/app/WebApp/Installers/Gitea/
+
+# Refresh pluginable's copy of the uninstall script as well
+if [ -d /usr/local/hestia/data/hcpp/uninstallers ]; then
+    cp -f "$dir/uninstall" /usr/local/hestia/data/hcpp/uninstallers/gitea
+    chmod 700 /usr/local/hestia/data/hcpp/uninstallers/gitea
+fi
+
+# Ensure the shared binary is at least this plugin version's tested Gitea release
+# (restarts running instances only when the binary changes)
+/usr/local/hestia/bin/v-invoke-plugin gitea_install

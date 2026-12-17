@@ -1,0 +1,35 @@
+#!/bin/bash
+export DEBIAN_FRONTEND=noninteractive
+dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+
+############################################
+# Install Gitea
+############################################
+# Gitea needs git to serve repositories (non-fatal; warn only)
+if ! command -v git > /dev/null 2>&1; then
+    apt-get update -qq > /dev/null 2>&1 || echo "WARNING: apt-get update failed"
+    apt-get install -y -qq git > /dev/null 2>&1 || echo "WARNING: unable to install git; Gitea requires git"
+fi
+
+# Copy over our Quick Install App (only our own installer folder)
+rsync -r --delete --chmod=Du=rwx,Dg=rx,Do=rx,Fu=rw,Fg=r,Fo=r \
+    "$dir/Installers/Gitea/" \
+    /usr/local/hestia/web/src/app/WebApp/Installers/Gitea/
+
+# Download the shared Gitea binary to /opt/hcpp-gitea (SHA256 verified)
+result=$(/usr/local/hestia/bin/v-invoke-plugin gitea_install 2>&1)
+echo "$result"
+
+# Notify the admin (username is customizable); prefer ROOT_USER, else the first user with the admin role
+ADMIN_USER=$(source /usr/local/hestia/conf/hestia.conf 2>/dev/null; echo "$ROOT_USER")
+if [[ -z "$ADMIN_USER" ]]; then
+    ADMIN_CONF=$(grep -l "^ROLE='admin'" /usr/local/hestia/data/users/*/user.conf 2>/dev/null | head -n 1 || true)
+    [[ -n "$ADMIN_CONF" ]] && ADMIN_USER=$(basename "$(dirname "$ADMIN_CONF")")
+fi
+if [[ -n "$ADMIN_USER" ]]; then
+    if [[ "$result" == OK:* ]]; then
+        /usr/local/hestia/bin/v-add-user-notification "$ADMIN_USER" "Gitea" "&#127861; Gitea plugin has finished installing."
+    else
+        /usr/local/hestia/bin/v-add-user-notification "$ADMIN_USER" "Gitea" "Gitea plugin installed, but the Gitea binary download failed; run v-invoke-plugin gitea_install."
+    fi
+fi
